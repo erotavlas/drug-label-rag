@@ -1,0 +1,360 @@
+# Drug Label RAG Project Plan
+
+Nov 7, 2026 · @Sal
+
+## Goal
+
+Build and deploy a RAG assistant over public drug labels, with published accuracy results, to show hands-on LLM and RAG skills for junior AI engineering roles. It fills the main gap on the resume: no shown experience with RAG, embeddings or AI evaluation.
+
+The project suits general AI roles such as Citco's AI Engineering team and Ericsson's Junior AI Developer role. It also builds on years of clinical text and named entity recognition (NER) work.
+
+A chat window alone won't stand out, because RAG chatbots are common. The measured results are what make it a strong proof of concept.
+
+## What it does
+
+The assistant answers questions about drugs from their official labels and cites where each answer came from. Example questions: "Which blood pressure drugs warn about use with potassium supplements?" and "Compare the warnings for these two medications."
+
+- **Cited answers:** each answer shows the drug, label section and label date.
+- **Honest refusals:** it says "I don't know" when the labels don't cover something.
+- **Filtered search:** it can narrow results by drug or label section.
+- **Drug comparison:** an agent runs several searches, then combines the results. Add this last.
+- **Clear limits:** it's labelled as a demo and not medical advice.
+
+## Data
+
+The data comes from openFDA, the US Food and Drug Administration's free public data service, which held 262,907 drug labels when checked on November 5, 2026. Labels arrive as JSON already split into sections, so no scraping or PDF reading is needed.
+
+| Source | Best for | Details |
+| --- | --- | --- |
+| [openFDA label API](https://api.fda.gov/drug/label.json?search=openfda.generic_name:lisinopril&limit=1) | Getting started | Search by drug; no account needed for small downloads |
+| [openFDA bulk download](https://open.fda.gov/data/downloads/) | Full data set | 14 zip files, about 1.8 GB compressed |
+
+**Useful fields**
+
+- **Text sections:** `warnings`, `drug_interactions`, `contraindications`, `dosage_and_administration`, `adverse_reactions`, `boxed_warning`.
+- **Details for filtering and citations:** brand name, generic name, route, `set_id` and `effective_time` (the label date).
+
+A label can be large. One sample label had about 90,000 characters, including about 12,000 in its warnings section, and lisinopril alone returned 216 labels. The cleaning and chunking steps are in Modules 2 and 3.
+
+Before publishing, read openFDA's terms. The README should credit openFDA and say the project isn't for medical use.
+
+## Architecture
+
+The app has three parts that run all the time (the React page, the FastAPI server and the Supabase database), two outside services (Gemini and LangSmith) and one script you run on your own computer to load the labels.
+
+```mermaid
+flowchart LR
+    subgraph PC["Your computer (run once, or when refreshing labels)"]
+        LS["Load script (Python)"]
+    end
+    FDA["openFDA label API"]
+    subgraph LIGHT["AWS Lightsail, Docker"]
+        FE["React page"]
+        API["FastAPI server"]
+    end
+    DB[("Supabase Postgres + pgvector")]
+    GEM["Google Gemini: chat model + embeddings"]
+    LSM["LangSmith tracing"]
+    USER(["Visitor's browser"])
+
+    FDA -->|label JSON| LS
+    LS -->|"rows in: chunks + vectors + details"| DB
+    LS -->|"chunk text out, embeddings back"| GEM
+    USER -->|"opens page, types question"| FE
+    FE -->|question, chat history| API
+    API -->|streamed cited answer, SSE| FE
+    API -->|"question + label sections out, embedding and answer back"| GEM
+    API -->|"query vector out, matching sections back (read only)"| DB
+    API -->|"traces out"| LSM
+    %% Invisible link: keeps Gemini and Supabase in separate columns so lines don't cross
+    GEM ~~~ DB
+```
+
+**Components**
+
+| Part | Job | Where it runs |
+| --- | --- | --- |
+| React page | Chat window, sample questions, citations, demo warning. Holds the chat history in the browser. | Served from Lightsail |
+| FastAPI server | Receives questions, runs retrieval, calls Gemini, streams answers, enforces rate and daily limits. Holds all keys. | Docker on Lightsail |
+| Supabase | Stores label chunks, their vectors and details (drug, section, `set_id`, label date). Read only for the app. | Supabase cloud |
+| Google Gemini | Chat model that writes answers and decides when to search; embedding model that turns text into vectors. | Google cloud |
+| LangSmith | Records each Gemini call and search, for debugging and evaluation. | LangSmith cloud |
+| Load script | Downloads, cleans, chunks, embeds and uploads labels. | Your computer |
+| pytest harness | Sends test questions to the server and scores the answers (Module 5). | Your computer, then GitHub Actions (Module 8) |
+
+The React page never talks to Supabase or Gemini directly, so no keys reach the browser.
+
+**Data loading flow (one time, from Module 2)**
+
+1. The load script downloads labels for 200–500 common drugs from openFDA.
+2. It removes duplicates, keeping one recent label per drug.
+3. It splits each label by section, then splits long sections into chunks.
+4. It attaches the drug name, section, `set_id` and label date to each chunk.
+5. It sends the chunks to Gemini's embedding model and gets back a 768-number vector for each.
+6. It saves each chunk's text, details and vector to Supabase.
+
+**Question flow (every question, from Module 2)**
+
+1. A visitor types a question in the React page, which sends it to FastAPI with the earlier messages.
+2. FastAPI checks the rate and daily limits, then sends the question, history and answer rules to Gemini, with a search tool it may call.
+3. Gemini calls the search tool, choosing filters such as drug or section when they help (Module 4).
+4. FastAPI embeds the search text with Gemini, then asks Supabase for the closest label chunks. From Module 6 it also runs a keyword search, combines the results and reranks them.
+5. FastAPI drops chunks below the relevance threshold and gives the rest to Gemini.
+6. Gemini writes an answer using only those chunks, or says it doesn't know.
+7. FastAPI streams the answer back to the page with SSE, with the drug, section and label date for each citation. LangSmith records each step.
+
+**How it changes by module**
+
+| Module | Retrieval | What's new |
+| --- | --- | --- |
+| 1 | Gemini File Search over 5–10 label files stored by Google. No Supabase. | React page, FastAPI, Gemini, LangSmith |
+| 2 | Your own search in Supabase pgvector, with Gemini embeddings | Load script, Supabase, search tool |
+| 3 | Same, without duplicate labels | Deduplication in the load script |
+| 4 | Search filtered by drug, section or route | Filters and cited answers |
+| 5 | Unchanged | pytest harness calling the server |
+| 6 | Vector plus keyword search, then reranking | Measured improvement |
+| 7 | Unchanged | Docker on Lightsail, demo protections |
+| 8 | Unchanged, refreshed monthly | GitHub Actions tests, deploys and reloads; LangSmith experiments |
+| 9 | Several searches per question for comparisons (optional) | Comparison agent |
+
+In Module 1 the question flow is shorter: FastAPI sends the question and history to Gemini with the File Search tool, and Google does the chunking, embedding and searching out of sight.
+
+### Why Supabase
+
+Use Supabase for the database and keep FastAPI on Lightsail, which removes database admin while keeping the AWS and Docker experience. Supabase is hosted PostgreSQL with pgvector available, so the code and queries stay almost the same as self-hosted Postgres.
+
+The labels are prepared and embedded on your computer, then uploaded to Supabase. After that, the live server only embeds each question, searches and asks the LLM for an answer.
+
+**Watch out for**
+
+- **Free-plan pausing:** free projects have paused after about a week without activity, which would break a live demo. Check current terms, and decide on a paid plan before putting the link on your resume.
+- **Storage limit:** the free plan has been about 500 MB. As a rough estimate, 300 full labels make about 27,000 chunks of 1,000 characters, or around 350 MB with 1,536-dimension vectors and an index. Gemini embeddings at 768 dimensions would roughly halve the vector part of that.
+- **Saving space:** embed only useful sections, such as warnings, interactions, contraindications and dosage, or keep Gemini embeddings at 768 dimensions.
+- **Database keys:** keep the service key on your server only. Keep React away from Supabase if it doesn't need direct access, and turn on row-level security anyway.
+- **Connections:** use the connection string Supabase recommends for your server, and test it after deployment.
+
+The free-plan figures are from memory, so confirm them on Supabase's site. If pausing or storage becomes a problem, moving to pgvector on Lightsail is easy because both use PostgreSQL.
+
+## Using the YouTube course
+
+Use the [Agentic RAG Masterclass](https://github.com/theaiautomators/claude-code-agentic-rag-masterclass) as a starting point, then switch to drug labels as soon as retrieval works. There's no need to finish all eight course modules. This is based on the repo's docs; the video itself wasn't reviewed.
+
+This plan follows the course's module structure. Each module below says which course module it comes from and what changes for this project.
+
+| This plan | Course module | Use |
+| --- | --- | --- |
+| 1. App Shell + Observability | 1. App Shell | Use, without login |
+| 2. Own Retrieval + Memory | 2. BYO Retrieval + Memory | Use; the core of the project |
+| 3. Deduplication | 3. Record Manager | Borrow ideas for repeated labels |
+| 4. Metadata Filters + Citations | 4. Metadata Extraction | Use; filter by drug or section |
+| 5. Evaluation Harness | Not in the course (replaces 5. Multi-Format) | Your own addition |
+| 6. Hybrid Search + Reranking | 6. Hybrid Search & Reranking | Use; the measured improvement |
+| 7. Deployment + Demo Protections | Not in the course (replaces 7. Additional Tools) | Your own addition |
+| 8. LLMOps + CI/CD | Not in the course | Your own addition |
+| 9. Drug Comparison Agent | 8. Subagents | Optional, later |
+| 10. Write-up | Not in the course | README, video, resume |
+
+The course's Module 5 (Multi-Format Support) is skipped because openFDA already provides structured JSON. Module 7 (Additional Tools) is skipped because web search could bring unreliable health information into answers.
+
+**What to change from the course**
+
+- **Google Gemini instead of OpenAI:** use Gemini for chat, file search and embeddings, with one `GEMINI_API_KEY`, since you already have a Google account. The course videos use OpenAI throughout, so the code on screen will differ: Module 1 uses Gemini's File Search tool in place of OpenAI's Responses API, and Module 2 onward calls Gemini through its OpenAI-compatible endpoint. The concepts are the same.
+- **Loading data:** replace drag-and-drop uploads with a script that downloads, cleans and bulk-loads labels.
+- **Chunking:** split by label section instead of a generic size.
+- **Citations:** show the drug, section and label date with each answer.
+- **Login and data access:** a public demo should work without an account, using one shared set of labels. The course's rules assume each user has their own documents, so drop the "users only see their own data" rule but keep row-level security on, with read-only access to the labels.
+- **Answer rules:** the prompt should use only retrieved label text and refuse when it isn't enough.
+
+**Cautions**
+
+- **Understand the code:** the README says Claude writes the code, but interviewers will expect you to explain it. Writing the data script and evaluation harness yourself would help most.
+- **Credit the course:** mention it in your README and describe your own additions clearly.
+- **Check before publishing:** the repo shows no license, so don't republish its docs without permission. Keep your repo to your own app code.
+
+## Modules
+
+Get retrieval working on real drug labels first, then add evaluation before any extras. Expect this to take a few weekends. Finish and test each module before starting the next.
+
+### Module 1: App Shell + Observability
+
+**From the course:** Module 1 builds login, a chat window, OpenAI's Responses API (which manages chat threads and file search for you) and LangSmith tracing.
+
+**For this project:** build the same app shell without login, and use Gemini's File Search tool, Google's managed equivalent of OpenAI's file search, over a handful of real drug labels. This gives a working chat app on day one and a baseline to compare against your own retrieval in Module 2.
+
+**Learn:** what RAG is, why managed RAG exists, and its limits: Gemini handles chunking, embedding and retrieval, so you can't see or control how labels are chunked or searched.
+
+**Set up by hand first**
+
+- **Google Gemini:** create an API key in Google AI Studio with your Google account. The free tier is fine for building, but Google may use free-tier prompts to improve its products, so switch the project to paid billing before the public demo. Set a budget alert in Google Cloud, and check whether a hard spending cap is available for the project.
+- **LangSmith:** create a free account and an API key for tracing.
+- **Tools on your PC:** Python 3.11 or newer, Node.js (for React) and Git.
+- **Keys:** put them in a `.env` file on your PC only, add `.env` to `.gitignore`, and never paste them into chat or commit them.
+- **Supabase:** not needed until Module 2, since Module 1 has no login and Gemini stores the label files.
+
+**Steps**
+
+- [ ] Create the project layout in the `Drug Label RAG` folder: `backend/` (FastAPI in a Python `venv`), `frontend/` (React + TypeScript + Vite + Tailwind + shadcn/ui), `.env.example` and `.gitignore`.
+- [ ] Start a Git repo with only your own code, no course files.
+- [ ] Download 5–10 labels for common drugs (for example lisinopril, metformin, atorvastatin) from the openFDA label API and save them as text files, one per drug.
+- [ ] Upload those files to a Gemini File Search store with a short script using the `google-genai` Python SDK, and save the store name in `.env`.
+- [ ] Build a FastAPI chat endpoint that calls a current Gemini Flash model with the File Search tool and streams the answer back with SSE (server-sent events). Check Google's model list for the current model name.
+- [ ] Write the first answer rules in the system prompt: answer only from the labels, say "I don't know" otherwise, and name the drug and section used.
+- [ ] Build the chat page in React: message list, input box, streaming text, a few sample questions and a "Demo only, not medical advice" banner.
+- [ ] Keep conversations going by sending the earlier messages with each request, held in the browser for now. Unlike OpenAI's Responses API, Gemini doesn't store the thread for you, so this is a small departure from the course. No accounts and no saved history.
+- [ ] Turn on LangSmith tracing for every Gemini call, and check that a question shows up as a trace.
+- [ ] Try 10 questions, including 2–3 the labels can't answer, and write down how it did. This is the baseline for Module 2.
+
+**Done when:** you can ask a question in the browser, get a streamed answer drawn from the uploaded labels, and see the call in LangSmith.
+
+**Decision for the end of Module 1:** the course asks what to do with the managed Module 1 code when Module 2 moves to its own retrieval and the standard Chat Completions API. With Gemini, Module 2 can call the same models through Gemini's OpenAI-compatible endpoint with the `openai` Python SDK, which keeps the course's pattern and lets you switch providers later.
+
+| Option | Approach | Pros | Cons |
+| --- | --- | --- | --- |
+| A: Replace | Remove the Gemini File Search code and rebuild on Chat Completions | Clean code, one pattern, easier to explain | Lose Gemini's managed search |
+| B: Keep both | Keep Gemini File Search beside Chat Completions, chosen per request | Compare managed and own retrieval side by side | More code, two patterns to explain |
+
+The course chose Option A. Option A also suits this project, because your own retrieval is what you'll show and measure, and the labels-only answer rules are easier to enforce. If you want a "managed vs own retrieval" comparison for the evaluation, keep the Module 1 baseline notes instead of the code.
+
+### Module 2: Own Retrieval + Memory
+
+**From the course:** Module 2 builds uploads, chunking, embeddings, pgvector search, a retrieval tool, the Chat Completions API and saved chat history.
+
+**For this project:** replace uploads with your own load script for openFDA labels.
+
+**Set up by hand first:** create a Supabase project and note its URL and keys in `.env`. Keep the service key on the server only.
+
+**Steps**
+
+- [ ] Carry out the Module 1 decision (Option A: remove the File Search code and delete the Gemini File Search store).
+- [ ] Write the openFDA script: download labels for the 200–500 most common drugs. Don't load everything.
+- [ ] Split each label by section, then split long sections into smaller chunks.
+- [ ] Attach the drug name, section, `set_id` and `effective_time` to every chunk.
+- [ ] Embed each chunk with Gemini's embedding model (`gemini-embedding-001`) at 768 dimensions, and store the vector with its text and details in Supabase pgvector. Normalise the vectors, since Google recommends it below the full 3,072 dimensions, and embed questions with the same model and size. Embed only useful sections if storage gets tight.
+- [ ] Turn on row-level security with read-only access to the label tables for the app.
+- [ ] Add a retrieval tool that Gemini can call through its OpenAI-compatible Chat Completions endpoint, with a relevance threshold.
+- [ ] Store chat history yourself, since Chat Completions doesn't remember earlier messages. Keep it in the browser or a short-lived table, because the demo has no accounts.
+- [ ] Keep the answer rules: use only retrieved label text and refuse when it isn't enough.
+- [ ] Re-run the 10 baseline questions from Module 1 and compare.
+
+**Done when:** answers come from your own search over the labels in Supabase.
+
+### Module 3: Deduplication
+
+**From the course:** Module 3 uses content hashing to skip files that haven't changed.
+
+**For this project:** stop near-identical labels from crowding search results. Lisinopril alone returned 216 labels.
+
+**Steps**
+
+- [ ] Remove duplicates, keeping one recent label per drug (using `set_id` and `effective_time`).
+- [ ] Hash each chunk so re-running the load script only adds new or changed labels.
+- [ ] Check that a search for a common drug no longer returns many copies of the same text.
+
+### Module 4: Metadata Filters + Citations
+
+**From the course:** Module 4 uses an LLM to extract metadata and filter search by it.
+
+**For this project:** openFDA already supplies the metadata, so no LLM extraction is needed.
+
+**Steps**
+
+- [ ] Add filters by drug, label section and route to the search.
+- [ ] Let the LLM choose filters from the question, for example only the warnings section for a warnings question.
+- [ ] Show cited answers with the drug, section and label date.
+
+### Module 5: Evaluation Harness
+
+**Not in the course.** This is the main thing that sets the project apart. Write it yourself.
+
+A pytest evaluation harness with 50–100 test questions shows how well the assistant works. Standard label sections such as Warnings and Dosage make it practical to write questions with known answers.
+
+| Measure | What it checks |
+| --- | --- |
+| Retrieval hit rate | Did search find the right label section? |
+| Answer accuracy | Does the answer match the known answer? |
+| Citation accuracy | Does the cited section support the answer? |
+| Correct refusals | Does it refuse when the labels don't cover the question? |
+
+**Steps**
+
+- [ ] Write 50–100 test questions with known answers and the label section each comes from.
+- [ ] Include refusal questions with no answer in the labels.
+- [ ] Build the pytest harness to score all four measures.
+- [ ] Tighten the refusal rules and test them.
+- [ ] Record the first results. Keep notes on what you tried and what failed; these become your interview answers.
+
+### Module 6: Hybrid Search + Reranking
+
+**From the course:** Module 6 adds keyword search, combines it with vector search (RRF) and adds reranking.
+
+**Steps**
+
+- [ ] Add keyword search beside vector search and combine the results.
+- [ ] Add reranking.
+- [ ] Compare plain vector search with hybrid search or reranking using the Module 5 harness, and publish the difference.
+
+### Module 7: Deployment + Demo Protections
+
+**Not in the course.** Deploy it as a working prototype on AWS Lightsail with Docker, the same setup already used for freepdf2txt. The live server only embeds each question, searches and answers, so a small instance should do. Check memory use before choosing a size.
+
+**Steps**
+
+- [ ] Put the FastAPI backend and React build in Docker and deploy to Lightsail.
+- [ ] **Cost limits:** use paid Gemini billing with a budget alert and a hard cap if available, per-user rate limits and a daily question limit.
+- [ ] **Secure keys:** keep `GEMINI_API_KEY` and the Supabase service key on the server, never in the React code or the GitHub repo.
+- [ ] **Medical warning:** show "Demo only, not medical advice" on the page, with a short notice on each answer.
+- [ ] **Privacy:** don't store questions by default, and tell users not to enter personal information. If you log questions, say so.
+- [ ] **Fallback handling:** show a friendly message if the LLM API is down or the daily limit is reached.
+- [ ] **Sample questions:** put a few on the page so reviewers see it working right away.
+- [ ] Test the Supabase connection from the server, and decide on a paid plan if free-plan pausing is a risk.
+
+Deploy by hand in this module. Module 8 automates it.
+
+Expect the usual small Lightsail monthly fee plus Gemini usage, and check current prices first.
+
+### Module 8: LLMOps + CI/CD
+
+**Not in the course.** Automate testing, deployment and data refreshes so every change is checked against the evaluation numbers before it goes live. Citco's posting mentions CI/CD, and this shows you can run an LLM app, not just build one.
+
+**Set up by hand first:** put the Lightsail SSH key, `GEMINI_API_KEY`, the Supabase keys and the LangSmith key in GitHub Actions secrets. Never commit them to the repo.
+
+**Steps**
+
+- [ ] **CI on every pull request:** a GitHub Actions workflow runs the unit tests and a small evaluation subset (about 10–20 questions, to keep Gemini costs low).
+- [ ] **Quality gates:** fail the check if retrieval hit rate or citation accuracy falls below a set threshold, based on your Module 5 results.
+- [ ] **CD on merge to main:** a workflow builds the Docker image, pushes it to GitHub Container Registry, then deploys it to Lightsail over SSH.
+- [ ] **Compare evaluation runs:** save the test questions as a LangSmith dataset and log each full run as a LangSmith experiment, so you can compare runs side by side.
+- [ ] **Version the settings:** keep the prompt, Gemini model name, embedding size and chunk settings in one versioned config file, and log that version with every evaluation run.
+- [ ] **Monthly refresh:** a scheduled workflow re-runs the openFDA load script, skipping unchanged labels using the Module 3 hashes, then re-runs the full evaluation.
+- [ ] Add CI status and the latest evaluation numbers to the README.
+
+**Skipped as overkill:** MLflow, Kubeflow and Kubernetes. One small server and a hosted database don't need them, and LangSmith covers experiment tracking.
+
+### Module 9: Drug Comparison Agent (optional)
+
+**From the course:** Module 8 adds subagents with their own context.
+
+**Steps**
+
+- [ ] Only if useful: add an agent that runs a search for each drug, then combines the results to compare them.
+
+### Module 10: Write-up
+
+- [ ] Write the README with a diagram, results table and known limitations. Credit openFDA and the course, and describe your own additions.
+- [ ] Record a short demo video in case the site is ever down.
+- [ ] Add the project to the resume (see below).
+
+## Resume and interviews
+
+Add the project to the resume only once it's built, using real numbers and calling it a deployed prototype, not a product.
+
+> Built and deployed a RAG prototype in Python that answers questions from FDA drug labels with cited sources, using FastAPI, React and pgvector, with a pytest evaluation harness reporting \[X\]% answer accuracy.
+
+**Be ready to answer**
+
+- How did you chunk the labels, and why?
+- What failed at first, and how did you fix it?
+- How do you know it works?
+- Which parts did you write yourself, and which came from the course?
+
+**What it won't prove:** production experience, safety for real medical use, or finance and telecom knowledge. It also won't remove the seniority concern on junior postings, so a short cover note explaining the move to LLM engineering would help.
