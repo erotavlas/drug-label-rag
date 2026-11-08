@@ -6,6 +6,8 @@ from pydantic import BaseModel
 from google import genai
 from google.genai import types
 
+from fastapi.middleware.cors import CORSMiddleware
+
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 GEMINI_MODEL = os.environ["GEMINI_MODEL"]
@@ -13,6 +15,13 @@ FILE_SEARCH_STORE = os.environ["GEMINI_FILE_SEARCH_STORE"]
 
 client = genai.Client()
 app = FastAPI(title="Drug Label RAG")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_methods=["POST"],
+    allow_headers=["*"],
+)
 
 SYSTEM = (
     "You answer questions using only the drug labels provided by the file search tool. "

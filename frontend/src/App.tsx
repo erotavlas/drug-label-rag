@@ -1,0 +1,60 @@
+import { useState } from "react";
+
+type Chunk = { label: string; text: string };
+
+export default function App() {
+  const [question, setQuestion] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [chunks, setChunks] = useState<Chunk[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  async function ask() {
+    if (!question.trim()) return;
+    setLoading(true);
+    setAnswer("");
+    setChunks([]);
+    try {
+      const res = await fetch("http://127.0.0.1:8000/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question }),
+      });
+      if (!res.ok) throw new Error(`Server error ${res.status}`);
+      const data = await res.json();
+      setAnswer(data.answer);
+      setChunks(data.sources);
+    } catch (err) {
+      setAnswer(`Something went wrong: ${err}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div style={{ maxWidth: 700, margin: "40px auto", fontFamily: "sans-serif" }}>
+      <h1>Drug Label Assistant</h1>
+      <textarea
+        value={question}
+        onChange={(e) => setQuestion(e.target.value)}
+        placeholder="Ask about metformin, ramipril, atorvastatin, ibuprofen or amoxicillin"
+        rows={3}
+        style={{ width: "100%" }}
+      />
+      <button onClick={ask} disabled={loading || !question.trim()}>
+        {loading ? "Thinking..." : "Ask"}
+      </button>
+      {answer && <p style={{ whiteSpace: "pre-wrap" }}>{answer}</p>}
+      {chunks.length > 0 && (
+        <details>
+          <summary>Sources ({chunks.length})</summary>
+          {chunks.map((c, i) => (
+            <div key={i}>
+              <strong>[{i + 1}] {c.label}</strong>
+              <p style={{ fontSize: 13 }}>{c.text.slice(0, 500)}</p>
+            </div>
+          ))}
+        </details>
+      )}
+    </div>
+  );
+}
