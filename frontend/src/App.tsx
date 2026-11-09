@@ -8,6 +8,9 @@ export default function App() {
   const [chunks, setChunks] = useState<Chunk[]>([]);
   const [loading, setLoading] = useState(false);
 
+  type Message = { role: "user" | "assistant"; text: string };
+  const [history, setHistory] = useState<Message[]>([]);
+
   async function ask() {
     if (!question.trim()) return;
     setLoading(true);
@@ -17,10 +20,15 @@ export default function App() {
       const res = await fetch("http://127.0.0.1:8000/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({ question, history }),
       });
       if (!res.ok) throw new Error(`Server error ${res.status}`);
       const data = await res.json();
+      setHistory([
+        ...history,
+        { role: "user", text: question },
+        { role: "assistant", text: data.answer },
+      ]);
       setAnswer(data.answer);
       setChunks(data.sources);
     } catch (err) {

@@ -204,6 +204,8 @@ Get retrieval working on real drug labels first, then add evaluation before any 
 - [ ] Turn on LangSmith tracing for every Gemini call, and check that a question shows up as a trace.
 - [ ] Try 10 questions, including 2–3 the labels can't answer, and write down how it did. This is the baseline for Module 2.
 
+- [ ] **Later:** streaming answers with SSE is postponed. For now the endpoint returns the whole answer at once. Add streaming after chat history works.
+
 **Done when:** you can ask a question in the browser, get a streamed answer drawn from the uploaded labels, and see the call in LangSmith.
 
 **Decision for the end of Module 1:** the course asks what to do with the managed Module 1 code when Module 2 moves to its own retrieval and the standard Chat Completions API. With Gemini, Module 2 can call the same models through Gemini's OpenAI-compatible endpoint with the `openai` Python SDK, which keeps the course's pattern and lets you switch providers later.

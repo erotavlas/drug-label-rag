@@ -31,15 +31,30 @@ SYSTEM = (
     "Do not use outside knowledge."
 )
 
+class Message(BaseModel):
+    role: str   # "user" or "assistant"
+    text: str
+
 class Question(BaseModel):
     question: str
+    history: list[Message] = []
 
 
 @traceable(name="answer_question")
-def answer_question(question: str) -> dict:
+def answer_question(question: str, history: list[Message]) -> dict:
+
+    contents = [
+        types.Content(
+            role="model" if m.role == "assistant" else "user",
+            parts=[types.Part(text=m.text)],
+        )
+        for m in history
+    ]
+    contents.append(types.Content(role="user", parts=[types.Part(text=question)]))
+
     response = client.models.generate_content(
         model=GEMINI_MODEL,
-        contents=question,
+        contents=contents,
         config=types.GenerateContentConfig(
             temperature=0,
             system_instruction=SYSTEM,
@@ -62,4 +77,4 @@ def answer_question(question: str) -> dict:
 
 @app.post("/ask")
 def ask(q: Question):
-    return answer_question(q.question)
+    return answer_question(q.question, q.history)
