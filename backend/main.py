@@ -8,6 +8,8 @@ from google.genai import types
 
 from fastapi.middleware.cors import CORSMiddleware
 
+from langsmith import traceable
+
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 GEMINI_MODEL = os.environ["GEMINI_MODEL"]
@@ -32,11 +34,12 @@ SYSTEM = (
 class Question(BaseModel):
     question: str
 
-@app.post("/ask")
-def ask(q: Question):
+
+@traceable(name="answer_question")
+def answer_question(question: str) -> dict:
     response = client.models.generate_content(
         model=GEMINI_MODEL,
-        contents=q.question,
+        contents=question,
         config=types.GenerateContentConfig(
             temperature=0,
             system_instruction=SYSTEM,
@@ -55,3 +58,8 @@ def ask(q: Question):
                 continue
             sources.append({"label": ctx.title, "text": ctx.text or ""})
     return {"answer": response.text or "", "sources": sources}
+
+
+@app.post("/ask")
+def ask(q: Question):
+    return answer_question(q.question)
