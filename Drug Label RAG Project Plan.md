@@ -193,20 +193,18 @@ Get retrieval working on real drug labels first, then add evaluation before any 
 
 **Steps**
 
-- [ ] Create the project layout in the `Drug Label RAG` folder: `backend/` (FastAPI in a Python `venv`), `frontend/` (React + TypeScript + Vite + Tailwind + shadcn/ui), `.env.example` and `.gitignore`.
-- [ ] Start a Git repo with only your own code, no course files.
-- [ ] Download 5–10 labels for common drugs (for example lisinopril, metformin, atorvastatin) from the openFDA label API and save them as text files, one per drug.
-- [ ] Upload those files to a Gemini File Search store with a short script using the `google-genai` Python SDK, and save the store name in `.env`.
-- [ ] Build a FastAPI chat endpoint that calls a current Gemini Flash model with the File Search tool and streams the answer back with SSE (server-sent events). Check Google's model list for the current model name.
-- [ ] Write the first answer rules in the system prompt: answer only from the labels, say "I don't know" otherwise, and name the drug and section used.
-- [ ] Build the chat page in React: message list, input box, streaming text, a few sample questions and a "Demo only, not medical advice" banner.
-- [ ] Keep conversations going by sending the earlier messages with each request, held in the browser for now. Unlike OpenAI's Responses API, Gemini doesn't store the thread for you, so this is a small departure from the course. No accounts and no saved history.
-- [ ] Turn on LangSmith tracing for every Gemini call, and check that a question shows up as a trace.
+- [x] Create the project layout in the `Drug Label RAG` folder: `backend/` (FastAPI in a Python `venv`), `frontend/` (React + TypeScript + Vite + Tailwind + shadcn/ui), `.env.example` and `.gitignore`. (Tailwind, shadcn/ui and `.env.example` not added yet.)
+- [x] Start a Git repo with only your own code, no course files.
+- [x] Download 5–10 labels for common drugs (for example lisinopril, metformin, atorvastatin) from the openFDA label API and save them as text files, one per drug.
+- [x] Upload those files to a Gemini File Search store with a short script using the `google-genai` Python SDK, and save the store name in `.env`.
+- [x] Build a FastAPI chat endpoint that calls a current Gemini Flash model with the File Search tool and returns the whole answer at once. Streaming is in the Later list at the end of the plan.
+- [x] Write the first answer rules in the system prompt: answer only from the labels, say "I don't know" otherwise, and name the drug and section used.
+- [x] Build the chat page in React: message list and input box. (Sample questions and the "Demo only, not medical advice" banner are still to add, by Module 7 at the latest.)
+- [x] Keep conversations going by sending the earlier messages with each request, held in the browser for now. Unlike OpenAI's Responses API, Gemini doesn't store the thread for you, so this is a small departure from the course. No accounts and no saved history.
+- [x] Turn on LangSmith tracing for every Gemini call, and check that a question shows up as a trace.
 - [ ] Try 10 questions, including 2–3 the labels can't answer, and write down how it did. This is the baseline for Module 2.
 
-- [ ] **Later:** streaming answers with SSE is postponed. For now the endpoint returns the whole answer at once. Add streaming after chat history works.
-
-**Done when:** you can ask a question in the browser, get a streamed answer drawn from the uploaded labels, and see the call in LangSmith.
+**Done when:** you can ask a question in the browser, get an answer drawn from the uploaded labels, and see the call in LangSmith.
 
 **Decision for the end of Module 1:** the course asks what to do with the managed Module 1 code when Module 2 moves to its own retrieval and the standard Chat Completions API. With Gemini, Module 2 can call the same models through Gemini's OpenAI-compatible endpoint with the `openai` Python SDK, which keeps the course's pattern and lets you switch providers later.
 
@@ -345,6 +343,13 @@ Expect the usual small Lightsail monthly fee plus Gemini usage, and check curren
 - [ ] Write the README with a diagram, results table and known limitations. Credit openFDA and the course, and describe your own additions.
 - [ ] Record a short demo video in case the site is ever down.
 - [ ] Add the project to the resume (see below).
+
+## Later (end of project)
+
+Nice-to-have features, postponed until the main modules are done.
+
+- [ ] **Streaming answers:** stream the answer to the page word by word with SSE (server-sent events), instead of returning it all at once.
+- [ ] **New chat button:** a button on the chat page that clears the chat history and starts a fresh conversation.
 
 ## Resume and interviews
 
