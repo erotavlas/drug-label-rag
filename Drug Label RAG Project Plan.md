@@ -351,6 +351,15 @@ Nice-to-have features, postponed until the main modules are done.
 - [ ] **Streaming answers:** stream the answer to the page word by word with SSE (server-sent events), instead of returning it all at once.
 - [ ] **New chat button:** a button on the chat page that clears the chat history and starts a fresh conversation.
 
+### Chunking experiments (compare with eval scores)
+
+Current setup: fixed chunks of 1,500 characters with 200 characters of overlap (102 chunks across the 5 test labels), with a "Drug: X (Brand) | Section: Y" header added to each chunk before embedding. Try these once the evaluation harness (Module 5) works. Change one thing at a time, re-run the evaluation after each change, and record the scores, so you know which change made the difference.
+
+- [ ] **Chunk size comparison:** try chunks of 1,000, 1,500 and 2,500 characters. Smaller chunks give more precise matches but less context per chunk, and larger ones the opposite. Change the `size` value in `split_text`, reload the chunks, re-run the evaluation and keep the size that scores best.
+- [ ] **Sentence-boundary chunking:** instead of cutting at exactly 1,500 characters, add whole sentences to a chunk until it would pass about 1,500 characters, so no chunk ends mid-word or mid-sentence. Watch for false sentence ends that are common in labels, such as "spp.", "E. coli" and section numbers like "5.1", and don't split on those.
+- [ ] **Semantic chunking:** embed each sentence on its own, then start a new chunk wherever the meaning shifts, i.e. where two neighbouring sentences' vectors are less similar. Chunks follow the topic rather than a character count, but it needs many more embedding calls, so check the cost first.
+- [ ] **Contextual retrieval:** ask Gemini to write a one-sentence summary of where each chunk fits in its label (for example "From metformin's warnings about lactic acidosis in kidney disease") and add it to the start of the chunk before embedding. This gives more context than the simple drug and section header, but it costs one Gemini call per chunk when loading.
+
 ## Resume and interviews
 
 Add the project to the resume only once it's built, using real numbers and calling it a deployed prototype, not a product.
