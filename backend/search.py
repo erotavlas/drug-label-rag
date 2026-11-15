@@ -39,7 +39,7 @@ if __name__ == "__main__":
     gemini = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     supabase = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
 
-    question = " ".join(sys.argv[1:]) or "What is the maximum daily dose of ibuprofen?"
+    question = " ".join(sys.argv[1:]) or "maximum daily dose of ibuprofen?"
     print("Q:", question, "\n")
     for hit in search(gemini, supabase, question):
         print(f"{hit['similarity']:.3f}  {hit['drug_name']} | {hit['section']} #{hit['chunk_index']}")

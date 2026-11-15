@@ -57,7 +57,7 @@ export default function App() {
           <summary>Sources ({chunks.length})</summary>
           {chunks.map((c, i) => (
             <div key={i}>
-              <strong>[{i + 1}] {c.label}</strong>
+              <strong>{c.label}</strong>
               <p style={{ fontSize: 13 }}>{c.text.slice(0, 500)}</p>
             </div>
           ))}

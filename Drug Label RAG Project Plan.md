@@ -360,6 +360,11 @@ Current setup: fixed chunks of 1,500 characters with 200 characters of overlap (
 - [ ] **Semantic chunking:** embed each sentence on its own, then start a new chunk wherever the meaning shifts, i.e. where two neighbouring sentences' vectors are less similar. Chunks follow the topic rather than a character count, but it needs many more embedding calls, so check the cost first.
 - [ ] **Contextual retrieval:** ask Gemini to write a one-sentence summary of where each chunk fits in its label (for example "From metformin's warnings about lactic acidosis in kidney disease") and add it to the start of the chunk before embedding. This gives more context than the simple drug and section header, but it costs one Gemini call per chunk when loading.
 
+### Retrieval fixes (found while testing Module 2)
+
+- [ ] **Refusals still show sources:** when the answer is "I can't find that in the drug labels I have," the app still lists 5 unrelated sources, because search always returns the top 5 chunks. Fix options, which can be combined: hide the sources when the answer is a refusal; show only the sources Gemini actually cited (the [1], [2] numbers in the answer); or add a similarity cutoff in `match_label_chunks` / `search()` so weak matches aren't returned at all, and refuse without calling Gemini when nothing passes it.
+- [ ] **Follow-up questions can pull the wrong drug:** search uses only the newest question, so in "what about its side effects?" it doesn't know which drug "its" means. Fix: before searching, ask Gemini to rewrite the question as a standalone one using the chat history (for example "What are the side effects of ibuprofen?"), then search with the rewritten question.
+
 ## Resume and interviews
 
 Add the project to the resume only once it's built, using real numbers and calling it a deployed prototype, not a product.
