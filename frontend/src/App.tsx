@@ -38,8 +38,10 @@ export default function App() {
       if (!res.ok) throw new Error(`Server error ${res.status}`);
       const data = await res.json();
       setMessages((prev) => [...prev, { role: "assistant", text: data.answer, sources: data.sources }]);
-    } catch (err) {
-      setError(`Something went wrong: ${err}`);
+    } catch (e) {
+      setError(String(e));
+      setMessages((prev) => prev.slice(0, -1)); // drop the unanswered question
+      setQuestion(q);                           // put it back in the box
     } finally {
       setLoading(false);
     }
