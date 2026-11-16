@@ -38,6 +38,13 @@ export default function App() {
     }
   }
 
+  function newChat() {
+    setHistory([]);
+    setAnswer("");
+    setChunks([]);
+    setQuestion("");
+  }
+
   return (
     <div style={{ maxWidth: 700, margin: "40px auto", fontFamily: "sans-serif" }}>
       <h1>Drug Label Assistant</h1>
@@ -50,6 +57,9 @@ export default function App() {
       />
       <button onClick={ask} disabled={loading || !question.trim()}>
         {loading ? "Thinking..." : "Ask"}
+      </button>
+      <button onClick={newChat} disabled={loading || history.length === 0} style={{ marginLeft: 8 }}>
+        New chat
       </button>
       {answer && <p style={{ whiteSpace: "pre-wrap" }}>{answer}</p>}
       {chunks.length > 0 && (
