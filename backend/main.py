@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai import types, errors
@@ -128,6 +128,7 @@ def run_search_tool(query: str, all_hits: list[dict]) -> str:
     )
 
 
+@traceable(run_type="llm", name="gemini_call")
 def generate_with_retry(**kwargs) -> types.GenerateContentResponse:
     """Call Gemini, retrying up to 3 times if it's overloaded (503)."""
     for attempt in range(3):
@@ -181,4 +182,9 @@ def answer_question(question: str, history: list[Message]) -> dict:
 
 @app.post("/ask")
 def ask(q: Question):
-    return answer_question(q.question, q.history)
+    try:
+        return answer_question(q.question, q.history)
+    except errors.APIError as e:
+        if e.code in (429, 503):  # quota used up, or Gemini overloaded
+            raise HTTPException(status_code=503, detail="Gemini is busy right now. Please try again in a minute.")
+        raise  # any other error: show it as before
