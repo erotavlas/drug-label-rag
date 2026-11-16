@@ -7,7 +7,7 @@ from google import genai
 from google.genai import types
 from supabase import create_client
 
-from embeddings import EMBED_DIMS, EMBED_MODEL
+from backend.embeddings import EMBED_DIMS, EMBED_MODEL
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")

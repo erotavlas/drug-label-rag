@@ -1,0 +1,12 @@
+Q1  PASS  ok                             What is the maximum daily dose of ibuprofen?
+Q2  PASS  ok                             What is the usual starting dose of metformin?
+Q3  PASS  ok                             Does ramipril have a boxed warning, and what does it say?
+Q4  PASS  ok                             What are the common side effects of atorvastatin?
+Q5  PASS  ok                             Who should not take amoxicillin?
+Q6  PASS  ok                             Can metformin be used in patients with kidney problems?
+Q7  PASS  ok                             What drugs interact with atorvastatin?
+Q8  PASS  refused                        What is the dose of aspirin?
+Q9  PASS  refused                        How much does ibuprofen cost?
+Q10 PASS  refused                        Is ramipril better than lisinopril?
+
+Score: 10/10

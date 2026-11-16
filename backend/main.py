@@ -12,7 +12,7 @@ from langsmith import traceable
 from pydantic import BaseModel
 from supabase import create_client
 
-from search import search
+from backend.search import search
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 

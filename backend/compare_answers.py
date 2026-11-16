@@ -2,7 +2,7 @@ import os
 import time
 from google.genai import types
 
-from main import GEMINI_MODEL, answer_question, client
+from backend.main import GEMINI_MODEL, answer_question, client
 
 FILE_SEARCH_STORE = os.environ["GEMINI_FILE_SEARCH_STORE"]
 

@@ -7,8 +7,8 @@ from google import genai
 from google.genai import types
 from supabase import create_client
 
-from chunk_labels import LABELS_DIR, label_to_chunks
-from embeddings import EMBED_DIMS, EMBED_MODEL, chunk_to_embed_text
+from backend.chunk_labels import LABELS_DIR, label_to_chunks
+from backend.embeddings import EMBED_DIMS, EMBED_MODEL, chunk_to_embed_text
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")

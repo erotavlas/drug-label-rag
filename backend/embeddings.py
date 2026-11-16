@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-from chunk_labels import LABELS_DIR, label_to_chunks
+from backend.chunk_labels import LABELS_DIR, label_to_chunks
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
