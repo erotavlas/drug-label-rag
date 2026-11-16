@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from typing import Any, cast
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -21,7 +22,8 @@ SYSTEM = (
     "You answer questions about drugs using only the numbered drug label excerpts "
     "in the user's message. After each fact, cite the excerpt it came from, like [1] or [2]. "
     "If the excerpts do not contain the answer, say: 'I can't find that in the drug labels I have.' "
-    "Do not use outside knowledge."
+    "Do not use outside knowledge. "
+    "If the question doesn't say which drug it means and the excerpts cover several drugs, ask which drug the user means instead of answering. "
 )
 
 client = genai.Client()
@@ -46,6 +48,24 @@ class Question(BaseModel):
     history: list[Message] = []
 
 
+def load_known_drugs() -> dict[str, str]:
+    """Map lowercase generic and brand names to the label's drug_name, e.g. 'lipitor' -> 'ATORVASTATIN CALCIUM'."""
+    data = supabase.rpc("list_drugs").execute().data or []
+    rows = cast(list[dict[str, Any]], data)
+    known: dict[str, str] = {}
+    for row in rows:
+        name = str(row["drug_name"])
+        known[name.split()[0].lower()] = name  # "METFORMIN HYDROCHLORIDE" -> "metformin"
+        brand = row.get("brand_name")
+        if brand:
+            known[str(brand).split()[0].lower()] = name
+    return known
+
+
+KNOWN_DRUGS = load_known_drugs()
+DRUG_LIST = ", ".join(sorted({n.split()[0].lower() for n in KNOWN_DRUGS.values()}))
+
+
 def chunk_label(i: int, hit: dict) -> str:
     """Citation line for one chunk, e.g. [1] ibuprofen | warnings | set_id ... | 2024-05-01"""
     return (
@@ -60,10 +80,22 @@ def build_context(hits: list[dict]) -> str:
     return "\n\n".join(blocks)
 
 
+def drugs_mentioned(text: str) -> set[str]:
+    lower = text.lower()
+    return {name for word, name in KNOWN_DRUGS.items() if word in lower}
+
+
 @traceable(name="answer_question")
 def answer_question(question: str, history: list[Message]) -> dict:
-    # 1. Retrieve: find the best chunks in Supabase
-    hits = search(client, supabase, question, k=TOP_K)
+    # 0. Which drug? Check the question, then recent user messages (for follow-ups)
+    recent = " ".join(m.text for m in history[-4:] if m.role == "user")
+    drugs = drugs_mentioned(question) or drugs_mentioned(recent)
+    if not drugs:
+        return {"answer": f"Which drug do you mean? I have labels for {DRUG_LIST}.", "sources": []}
+
+    # 1. Retrieve: fetch extra chunks, keep only the drug(s) asked about
+    hits = search(client, supabase, question, k=20)
+    hits = [h for h in hits if h["drug_name"] in drugs][:TOP_K]
 
     # 2. Augment: put the chunks into the prompt
     contents = [

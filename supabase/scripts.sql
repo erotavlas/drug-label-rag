@@ -45,3 +45,14 @@ as $$
 $$;
 
 grant execute on function match_label_chunks(vector, int) to service_role;
+
+-- list distinct drug names
+create or replace function list_drugs()
+returns table (drug_name text, brand_name text)
+language sql stable
+set search_path = public
+as $$
+  select distinct drug_name::text, brand_name::text from label_chunks;
+$$;
+
+grant execute on function list_drugs() to service_role;
