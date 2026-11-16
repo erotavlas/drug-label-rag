@@ -129,11 +129,15 @@ def run_search_tool(query: str, all_hits: list[dict]) -> str:
 
 
 @traceable(run_type="llm", name="gemini_call")
-def generate_with_retry(**kwargs) -> types.GenerateContentResponse:
+def generate_with_retry(
+    model: str,
+    contents: list[types.Content],
+    config: types.GenerateContentConfig,
+) -> types.GenerateContentResponse:
     """Call Gemini, retrying up to 3 times if it's overloaded (503)."""
     for attempt in range(3):
         try:
-            return client.models.generate_content(**kwargs)
+            return client.models.generate_content(model=model, contents=contents, config=config)
         except errors.ServerError as e:
             if e.code != 503 or attempt == 2:
                 raise  # not a busy error, or out of tries

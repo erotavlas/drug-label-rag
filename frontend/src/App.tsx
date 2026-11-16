@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
+import ReactMarkdown from "react-markdown";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
+import "katex/dist/katex.min.css";
+
 type Chunk = { label: string; text: string };
 type Message = { role: "user" | "assistant"; text: string; sources?: Chunk[] };
 
@@ -83,11 +88,15 @@ export default function App() {
           {messages.map((m, i) => (
             <div key={i} style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", margin: "12px 0" }}>
               <div style={{
-                maxWidth: "85%", padding: "10px 14px", borderRadius: 12, whiteSpace: "pre-wrap",
+                maxWidth: "85%", padding: "10px 14px", borderRadius: 12,
                 background: m.role === "user" ? "#2563eb" : "#f1f5f9",
                 color: m.role === "user" ? "white" : "#111",
               }}>
-                {m.text}
+                <div className="answer">
+                  <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
+                    {m.text}
+                  </ReactMarkdown>
+                </div>
                 {m.sources && m.sources.length > 0 && (
                   <details style={{ marginTop: 8 }}>
                     <summary style={{ cursor: "pointer" }}>Sources ({m.sources.length})</summary>
