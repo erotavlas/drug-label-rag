@@ -1,4 +1,5 @@
 import os
+import time
 from pathlib import Path
 from typing import Any, cast
 
@@ -6,7 +7,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
-from google.genai import types
+from google.genai import types, errors
 from langsmith import traceable
 from pydantic import BaseModel
 from supabase import create_client
@@ -127,6 +128,20 @@ def run_search_tool(query: str, all_hits: list[dict]) -> str:
     )
 
 
+def generate_with_retry(**kwargs) -> types.GenerateContentResponse:
+    """Call Gemini, retrying up to 3 times if it's overloaded (503)."""
+    for attempt in range(3):
+        try:
+            return client.models.generate_content(**kwargs)
+        except errors.ServerError as e:
+            if e.code != 503 or attempt == 2:
+                raise  # not a busy error, or out of tries
+            wait = 2 ** attempt  # 1s, then 2s
+            print(f"Gemini busy, retrying in {wait}s...")
+            time.sleep(wait)
+    raise RuntimeError("unreachable")
+
+
 @traceable(name="answer_question")
 def answer_question(question: str, history: list[Message]) -> dict:
     # Chat history plus the new question, in Gemini's format
@@ -141,7 +156,7 @@ def answer_question(question: str, history: list[Message]) -> dict:
     answer = "I can't find that in the drug labels I have."
 
     for _ in range(MAX_TOOL_ROUNDS + 1):
-        response = client.models.generate_content(model=GEMINI_MODEL, contents=contents, config=config)
+        response = generate_with_retry(model=GEMINI_MODEL, contents=contents, config=config)
 
         # No tool request means Gemini wrote its final answer
         if not response.function_calls:
