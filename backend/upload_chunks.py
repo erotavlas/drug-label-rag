@@ -1,7 +1,10 @@
 import json
+import sys
+import time
 import os
 from pathlib import Path
 
+from typing import Any, cast
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -14,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 
 BATCH_SIZE = 50  # chunks sent to Gemini per request
+PAUSE_SECONDS = 2  # breather between batches for the free tier
 
 
 def embed_texts(client: genai.Client, texts: list[str]) -> list[list[float]]:
@@ -35,15 +39,42 @@ def embed_texts(client: genai.Client, texts: list[str]) -> list[list[float]]:
     return vectors
 
 
+def get_uploaded_set_ids(supabase) -> set[str]:
+    """Every set_id already in label_chunks. Supabase returns at most 1000 rows per request, so read in pages."""
+    set_ids: set[str] = set()
+    start = 0
+    while True:
+        data = supabase.table("label_chunks").select("set_id").range(start, start + 999).execute().data or []
+        rows = cast(list[dict[str, Any]], data)
+        set_ids.update(str(r["set_id"]) for r in rows)
+        if len(rows) < 1000:
+            return set_ids
+        start += 1000
+
+
+def delete_label_rows(supabase, set_id: str) -> None:
+    """Remove every chunk for one label, so a forced re-upload starts clean."""
+    supabase.table("label_chunks").delete().eq("set_id", set_id).execute()
+
+
 if __name__ == "__main__":
     gemini = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     supabase = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
 
+    force = "--force" in sys.argv
+    uploaded = set() if force else get_uploaded_set_ids(supabase)
+
     all_rows = []
     for path in sorted(LABELS_DIR.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
-        all_rows.extend(label_to_chunks(data["results"][0]))
-    print("Chunks to upload:", len(all_rows))
+        label = data["results"][0]
+        if label["set_id"] in uploaded:
+            print(f"Skipping {path.name} (already uploaded)")
+            continue
+        if force:
+            delete_label_rows(supabase, label["set_id"])
+            print(f"Cleared old chunks for {path.name}")
+        all_rows.extend(label_to_chunks(label))
 
     for start in range(0, len(all_rows), BATCH_SIZE):
         batch = all_rows[start:start + BATCH_SIZE]
@@ -54,5 +85,6 @@ if __name__ == "__main__":
             batch, on_conflict="set_id,section,chunk_index"
         ).execute()
         print(f"Uploaded {start + len(batch)} / {len(all_rows)}")
+        time.sleep(PAUSE_SECONDS)
 
     print("Done")
