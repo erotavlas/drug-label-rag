@@ -38,6 +38,38 @@ A label can be large. One sample label had about 90,000 characters, including ab
 
 Before publishing, read openFDA's terms. The README should credit openFDA and say the project isn't for medical use.
 
+### How the 50 drugs are chosen
+
+The drug list is picked by a script, not by hand, so anyone can rerun it and get the same list. The source is the CMS **Medicare Part D Spending by Drug** dataset. Medicare is US government health insurance for people 65 and over. Part D pays for prescriptions filled at a pharmacy and taken at home (metformin, atorvastatin, ramipril), while Part B covers drugs given in a clinic, such as infusions and chemo. Part D fits this app because it is about everyday take-home drugs. The "Part D Prescribers by Provider and Drug" dataset was avoided because it has one row per doctor per drug, which is millions of rows.
+
+- Data: `https://data.cms.gov/data-api/v1/dataset/7e0b4365-fd63-4a29-8f5e-e0ac9f66a81b/data`
+- API docs: data.cms.gov, "Medicare Part D Spending by Drug", API docs tab
+- Script: `backend/fetch_labels.py` (run from the Drug Label RAG folder: `python -m backend.fetch_labels`)
+- Ranking measure: `Tot_Clms_2024`, the total number of Part D claims in 2024
+
+**Steps**
+
+1. **Download every row.** Call the data API with `size=5000` and `offset=0`, then add the number of rows received to `offset` and call again, until a page comes back empty. The full dataset is about 3,625 rows.
+2. **Keep only the "Overall" rows.** Each drug has one row per manufacturer plus one summary row where `Mftr_Name` is `Overall`, which totals all manufacturers. Per-manufacturer rows are partial, so only `Overall` rows are kept. This is done on the server with the query parameter `filter[Mftr_Name]=Overall`, so fewer rows are downloaded.
+3. **Drop combination products.** Generic names containing `/` (for example two drugs in one tablet) are skipped, because the app answers questions about single drugs.
+4. **Drop supplies that aren't drugs.** Pen needles, syringes, test strips, lancets and blood glucose items appear in Part D but have no FDA drug label. Rows whose generic name contains any of these keywords are dropped: `needle`, `syringe`, `strip`, `lancet`, `blood glucose`.
+5. **Add up claims per generic name.** One generic can have several `Overall` rows, one per brand (for example Abilify, Abilify Maintena, Abilify Asimtufii and generic aripiprazole are all `aripiprazole`). Names are trimmed and lowercased, then `Tot_Clms_2024` is summed per `Gnrc_Name`. The API returns numbers as text, so each value is converted to a number first, and blank values count as 0. Summing matters: keeping just one row per name (deduplicating) would throw away claims.
+6. **Rank and take the top 50.** Sort by total claims, highest first, and take the first 50.
+7. **Clean the name for openFDA.** CMS names are abbreviated, so before searching openFDA: cut the name at the first comma (`insulin glargine,hum.rec.anlog` becomes `insulin glargine`), and expand `hcl` to `hydrochloride`. If that still finds nothing, try searching on just the first word.
+8. **Find and save the label.** Search openFDA with `openfda.generic_name` plus `openfda.product_type:"HUMAN PRESCRIPTION DRUG"` and `limit=1`, and save it to `data/labels` in the same format as the first 5 labels (`{"meta": ..., "results": [label]}`). Skip drugs whose file already exists. Salt forms differ between CMS and openFDA (for example `metformin hcl` vs `metformin hydrochloride`), so the search should tolerate that.
+9. **Keep the count at 50.** If openFDA returns no label for a drug, skip it and move to the next drug in the ranking (51st, 52nd and so on) until 50 labels are saved. Record which drugs were skipped and why.
+10. **Upload and test.** Run `python -m backend.upload_chunks` (it skips labels already in Supabase), then `python -m eval.eval`.
+
+**What the script does so far (as of 2026-11-25)**
+
+`backend/fetch_labels.py` currently does steps 1, 2, 3, 5 and 6: it pages through the API with the `Overall` filter, skips names with `/`, sums `Tot_Clms_2024` per lowercased generic name using `int(... or 0)`, and prints the top 50.
+
+Not done yet:
+
+- Step 4: supply items (needles, strips and so on) are not filtered out, so they can still appear in the top 50.
+- Steps 7 to 9: no name cleaning, no openFDA search, no saving of label files, and no "take the next drug" fallback. Because of that, the script should rank more than 50 names (or the whole list) so it has spares when a label isn't found.
+- The CMS data year is fixed in the column name `Tot_Clms_2024`. When CMS publishes a newer year the column name changes, so note the year used next to any published drug list.
+
 ## Architecture
 
 The app has three parts that run all the time (the React page, the FastAPI server and the Supabase database), two outside services (Gemini and LangSmith) and one script you run on your own computer to load the labels.
