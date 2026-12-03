@@ -1,0 +1,11 @@
+.env
+.git
+.vscode
+__pycache__/
+frontend/
+data/
+eval/
+supabase/
+*.md
+*.txt
+!requirements.txt
