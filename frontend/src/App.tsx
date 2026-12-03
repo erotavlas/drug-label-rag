@@ -8,11 +8,6 @@ import "katex/dist/katex.min.css";
 type Chunk = { label: string; text: string };
 type Message = { role: "user" | "assistant"; text: string; sources?: Chunk[] };
 
-const SUGGESTIONS = [
-  "What is the maximum daily dose of ibuprofen?",
-  "Can metformin be used with kidney problems?",
-  "Does ramipril have a boxed warning?",
-];
 
 export default function App() {
   const [question, setQuestion] = useState("");
@@ -78,11 +73,7 @@ export default function App() {
           {messages.length === 0 && (
             <div style={{ textAlign: "center", marginBottom: 16 }}>
               <p style={{ marginBottom: 12 }}>Ask a question about an FDA prescription drug label.</p>
-              {SUGGESTIONS.map((s) => (
-                <button key={s} onClick={() => setQuestion(s)} style={{ display: "block", margin: "8px auto" }}>
-                  {s}
-                </button>
-              ))}
+
             </div>
           )}
 
@@ -127,7 +118,7 @@ export default function App() {
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); }
           }}
-          placeholder="Ask about a prescription drug... (Enter to send, Shift+Enter for a new line)"
+          placeholder="Ask about a prescription drug. e.g. What is the maximum daily dose of ibuprofen? (Enter to send, Shift+Enter for a new line)"
           rows={2}
           style={{ flex: 1, resize: "none", padding: 8, fontFamily: "inherit", fontSize: 15 }}
         />
@@ -138,6 +129,9 @@ export default function App() {
           New chat
         </button>
       </div>
+      <p style={{ fontSize: "0.8rem", color: "#666" }}>
+        For information only. This tool summarizes FDA drug labels and is not medical advice. Always ask a doctor or pharmacist about your medications.
+      </p>
     </div>
   );
 }
