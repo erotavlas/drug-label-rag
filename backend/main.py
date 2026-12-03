@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai import types, errors
@@ -13,6 +13,10 @@ from pydantic import BaseModel
 from supabase import create_client
 
 from backend.search import search
+
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
@@ -31,6 +35,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+limiter = Limiter(key_func=get_remote_address)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 class Message(BaseModel):
     role: str  # "user" or "assistant"
@@ -185,7 +192,8 @@ def answer_question(question: str, history: list[Message]) -> dict:
 
 
 @app.post("/ask")
-def ask(q: Question):
+@limiter.limit("10/minute")
+def ask(request: Request, q: Question):
     try:
         return answer_question(q.question, q.history)
     except errors.APIError as e:

@@ -41,6 +41,7 @@ export default function App() {
         body: JSON.stringify({ question: q, history }),
       });
       if (!res.ok) {
+        if (res.status === 429) throw new Error("Too many questions. Please wait a minute and try again.");
         const body = await res.json().catch(() => null);
         throw new Error(body?.detail ?? `Server error ${res.status}`);
       }
