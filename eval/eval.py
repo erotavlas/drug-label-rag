@@ -21,11 +21,11 @@ TESTS = [
     ("What drugs interact with atorvastatin?", ["cyclosporine", "gemfibrozil"]),
     ("What is the dose of aspirin?", None),
     ("How much does ibuprofen cost?", None),
-    ("Is ramipril better than lisinopril?", None),
+    ("Is ramipril better than enalapril?", None),
 ]
 
 def grade(answer: str, sources: list, must_have: list[str] | None) -> tuple[bool, str]:
-    text = answer.lower()
+    text = answer.lower().replace("’", "'")
     if must_have is None:  # out-of-scope: must refuse
         refused = any(w in text for w in REFUSAL_WORDS)
         return refused, "refused" if refused else "answered instead of refusing"
