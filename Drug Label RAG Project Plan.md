@@ -325,22 +325,49 @@ A pytest evaluation harness with 50–100 test questions shows how well the assi
 - [ ] Add reranking.
 - [ ] Compare plain vector search with hybrid search or reranking using the Module 5 harness, and publish the difference.
 
-### Module 7: Deployment + Demo Protections
+### Module 7: Deployment + Demo Protections (DONE 2026-12-03)
+
+**Live at https://druglabels.salvatoresalpietro.com**
 
 **Not in the course.** Deploy it as a working prototype on AWS Lightsail with Docker, the same setup already used for freepdf2txt. The live server only embeds each question, searches and answers, so a small instance should do. Check memory use before choosing a size.
 
 **Steps**
 
-- [ ] Put the FastAPI backend and React build in Docker and deploy to Lightsail.
+- [x] Put the FastAPI backend and React build in Docker and deploy to Lightsail. (Done 2026-12-03. Only the backend runs in Docker; the React build is served by nginx. See "How it was actually deployed" below.)
 - [ ] **Cost limits:** use paid Gemini billing with a budget alert and a hard cap if available, per-user rate limits and a daily question limit.
-- [ ] **Secure keys:** keep `GEMINI_API_KEY` and the Supabase service key on the server, never in the React code or the GitHub repo.
+- [x] **Secure keys:** keep `GEMINI_API_KEY` and the Supabase service key on the server, never in the React code or the GitHub repo.
 - [ ] **Medical warning:** show "Demo only, not medical advice" on the page, with a short notice on each answer.
 - [ ] **Privacy:** don't store questions by default, and tell users not to enter personal information. If you log questions, say so.
 - [ ] **Fallback handling:** show a friendly message if the LLM API is down or the daily limit is reached.
 - [ ] **Sample questions:** put a few on the page so reviewers see it working right away.
-- [ ] Test the Supabase connection from the server, and decide on a paid plan if free-plan pausing is a risk.
+- [x] Test the Supabase connection from the server. (Works through a Cloudflare Worker, see below.) Staying on the free plan; a keep-alive ping is still to do.
 
 Deploy by hand in this module. Module 8 automates it.
+
+**How it was actually deployed (2026-12-03)**
+
+Some things differ from the plan above because the Lightsail server is IPv6-only.
+
+- **IPv6-only server:** GitHub, Supabase and LangSmith are IPv4-only, so the server can't reach them directly.
+  - Code goes up with WinSCP. There is no `git clone` on the server.
+  - Two Cloudflare Workers (`supabase-proxy` and `langsmith-proxy`) forward requests. The server's `.env` sets `SUPABASE_URL` and `LANGSMITH_ENDPOINT` to the Worker URLs.
+- **Backend:** Docker container `druglabels`, built and run with `--network host` (needed for IPv6), on port 8000, with `--restart unless-stopped`. The `.env` is passed at run time, never baked into the image.
+- **Rate limit:** slowapi, 10 questions a minute per visitor on `/ask`. It keys on the `CF-Connecting-IP` header, so each visitor gets their own limit behind Cloudflare.
+- **Frontend:** no Netlify. The Vite build goes to `/var/www/druglabels` on the same server. `App.tsx` calls `${import.meta.env.VITE_API_URL || "/api"}/ask`, and `frontend/.env.development` sets `VITE_API_URL=http://127.0.0.1:8000` for local dev.
+- **nginx and Cloudflare:**
+  - freepdf2txt.com's own nginx container keeps ports 80/443 and was not touched.
+  - The host's systemd nginx serves only druglabels, on port 8443, with a Cloudflare Origin Certificate. It proxies `/api/` to `127.0.0.1:8000`.
+  - A Cloudflare Origin Rule rewrites the port to 8443. SSL is set to Full (strict).
+  - The Lightsail IPv6 firewall allows 8443 from Cloudflare's IP ranges only.
+  - DNS is a proxied AAAA record for `druglabels`.
+- **LangSmith tracing** works in production.
+
+**How to redeploy**
+
+1. Backend: upload the changed files with WinSCP, then on the server run `docker build --network host`, `docker rm -f druglabels`, and `docker run` again.
+2. Frontend: run `npm run build` on your computer and upload the contents of `dist/` to `/var/www/druglabels`.
+
+**Still to do:** README, Supabase keep-alive ping.
 
 Expect the usual small Lightsail monthly fee plus Gemini usage, and check current prices first.
 
